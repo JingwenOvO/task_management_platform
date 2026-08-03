@@ -4,7 +4,7 @@ import * as api from './api'
 import {filterAnnotators} from './personnel'
 import {filterQualifiedAnnotators, groupActionText, groupStatusText} from './taskAssignment'
 import {isMeasurableUploadProgress, isTerminalUploadStatus} from './uploadProgress'
-import {canDownload, canSubmit, reviewActions, taskStatusText} from './taskWorkflow'
+import {canDownload, canSubmit, myTaskTabs, taskStatusText} from './taskWorkflow'
 
 const token = ref(localStorage.getItem('pc_token'))
 const current = ref(null)
@@ -34,6 +34,8 @@ const peoplePager = ref({page:1,pageSize:10,total:0,totalPages:0})
 const packagePager = ref({page:1,pageSize:10,total:0,totalPages:0})
 const groupPager = ref({page:1,pageSize:10,total:0,totalPages:0})
 const myPager = ref({page:1,pageSize:10,total:0,totalPages:0})
+const myTaskTab = ref('TODO')
+const myTaskCounts = ref({TODO: 0, PENDING_REVIEW: 0, UNDER_REVIEW: 0, COMPLETED: 0})
 const reviewPager = ref({page:1,pageSize:10,total:0,totalPages:0})
 const peopleTab = ref('PENDING')
 const peopleSearch = ref('')
@@ -250,8 +252,16 @@ async function confirmAssignment() {
 }
 
 async function refreshMine() {
-  const result = await api.myTasks({page:myPager.value.page,pageSize:myPager.value.pageSize})
+  const result = await api.myTasks({tab: myTaskTab.value, page:myPager.value.page,pageSize:myPager.value.pageSize})
   my.value = result.records; Object.assign(myPager.value,result)
+  myTaskCounts.value = await api.myTaskTabCounts()
+}
+
+async function selectMyTaskTab(tab) {
+  if (myTaskTab.value === tab) return refreshMine()
+  myTaskTab.value = tab
+  myPager.value.page = 1
+  await refreshMine()
 }
 
 async function submitTask(task) {
@@ -492,8 +502,15 @@ onBeforeUnmount(stopUploadPolling)
       </div>
 
       <section v-if="view === 'my'" class="panel">
-        <div class="toolbar"><p>下载后保留数据包、小组和 human 路径；提交 ZIP 可使用任意外层目录，但每帧必须含 <code>*_skeleton.obj</code> 与 <code>*_skeleton.json</code>。</p><div><button @click="api.downloadAll()">下载所有任务</button><button @click="refreshMine">刷新</button></div></div>
+        <div class="my-task-toolbar">
+          <div class="task-tabs" role="tablist" aria-label="我的任务状态">
+            <button v-for="tab in myTaskTabs" :key="tab.key" :class="{primary: myTaskTab === tab.key}" @click="selectMyTaskTab(tab.key)">{{ tab.label }}（{{ myTaskCounts[tab.key] || 0 }}）</button>
+          </div>
+          <div class="task-toolbar-actions"><button @click="api.downloadAll()">下载所有任务</button><button @click="refreshMine">刷新</button></div>
+        </div>
+        <p class="my-task-tip">下载后保留数据包、小组和 human 路径；提交 ZIP 可使用任意外层目录，但每帧必须含 <code>*_skeleton.obj</code> 与 <code>*_skeleton.json</code>。</p>
         <table><thead><tr><th>任务</th><th>小组</th><th>帧数</th><th>提交进度</th><th>状态</th><th>下载</th><th>提交</th></tr></thead><tbody><tr v-for="task in my" :key="task.id"><td>{{ task.taskCode }}</td><td>{{ task.groupName }}</td><td>{{ task.frameCount }}</td><td>{{ task.submittedFrameCount || 0 }}/{{ task.frameCount }}</td><td><span :class="['badge', task.status === 'COMPLETED' ? 'ok' : task.status === 'REJECTED' ? 'danger-badge' : task.status === 'PENDING_REVIEW' || task.status === 'UNDER_REVIEW' ? 'warn' : 'muted']">{{ taskStatusText(task.status) }}</span><small v-if="task.lastReviewComment">{{ task.lastReviewComment }}</small></td><td><button v-if="canDownload(task.status)" @click="api.download(task.id)">下载任务</button><span v-else class="empty-action">—</span></td><td><div v-if="canSubmit(task.status)" class="submit-cell"><div class="submit-controls"><label class="task-file-select"><input type="file" accept=".zip" @change="event => { resultFiles[task.id] = event.target.files[0]; submissionProgress[task.id] = null }" /><span>{{ resultFiles[task.id]?.name || '选择结果 ZIP' }}</span></label><button class="primary" @click="submitTask(task)">提交任务</button></div><div v-if="submissionProgress[task.id]" :class="['submission-progress', {failed: submissionProgress[task.id].percent === null}]"><span>{{ submissionProgress[task.id].stage }}</span><progress v-if="submissionProgress[task.id].percent !== null" :value="submissionProgress[task.id].percent" max="100"></progress></div></div><span v-else class="empty-action">—</span></td></tr></tbody></table>
+        <p v-if="!my.length" class="empty">当前分类暂无任务。</p>
       </section>
 
       <section v-if="view === 'reviews'" class="panel">

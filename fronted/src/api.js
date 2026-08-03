@@ -18,6 +18,7 @@ export const dataPackageTaskGroups=(id,params)=>unwrap(api.get(`/data-packages/$
 export const assignGroup=(groupId,assigneeId)=>unwrap(api.put(`/data-groups/${groupId}/assignment`,{assigneeId}))
 export const assign=(taskIds,assigneeIds)=>unwrap(api.post('/tasks/assignments',{taskIds,assigneeIds}))
 export const myTasks=params=>unwrap(api.get('/my/tasks',{params}))
+export const myTaskTabCounts=()=>unwrap(api.get('/my/tasks/tab-counts'))
 export const submit=(id,file,onUploadProgress)=>{const f=new FormData();f.append('file',file);return unwrap(api.post(`/tasks/${id}/submissions`,f,{onUploadProgress}))}
 export const pendingReviews=params=>unwrap(api.get('/reviews/pending',{params}))
 export const startReview=async id=>downloadBlob(`/reviews/tasks/${id}/start-download`,'submission-results.zip','post')

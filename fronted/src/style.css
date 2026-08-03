@@ -81,6 +81,11 @@ h3 { margin: 0; }
 .people-intro { display: flex; justify-content: space-between; align-items: end; gap: 16px; padding: 0 0 17px; }
 .people-intro p { margin: 5px 0 0; color: #667085; font-size: 14px; }
 .people-search { display: grid; gap: 6px; min-width: 250px; color: #475467; font-size: 13px; }
+.my-task-toolbar { display: flex; justify-content: space-between; align-items: center; gap: 16px; margin-bottom: 13px; }
+.task-tabs, .task-toolbar-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+.task-tabs button { background: #eef2f6; }
+.task-tabs button.primary { background: #2563eb; color: #fff; }
+.my-task-tip { margin: 0 0 16px; color: #667085; font-size: 14px; }
 table { width: 100%; border-collapse: collapse; font-size: 14px; }
 th { color: #667085; background: #f8fafc; font-weight: 500; text-align: left; }
 td, th { padding: 13px; border-bottom: 1px solid #eaecf0; }
@@ -116,6 +121,7 @@ td input { max-width: 160px; }
   .stats { grid-template-columns: 1fr; }
   .overview-grid { grid-template-columns: 1fr; }.overview-wide { grid-column:auto; }
   .toolbar { align-items: flex-start; flex-direction: column; }
+  .my-task-toolbar { align-items: flex-start; flex-direction: column; }
   .people-intro { align-items: stretch; flex-direction: column; }
   .people-search { min-width: 0; width: 100%; }
   .upload-form { align-items: stretch; flex-direction: column; }

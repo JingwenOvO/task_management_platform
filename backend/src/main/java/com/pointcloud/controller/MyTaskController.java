@@ -1,6 +1,7 @@
 package com.pointcloud.controller;
 
 import com.pointcloud.domain.TaskStatus;
+import com.pointcloud.domain.MyTaskTab;
 import com.pointcloud.dto.DataPackageTaskResponse;
 import com.pointcloud.dto.PageRequest;
 import com.pointcloud.dto.PageResponse;
@@ -23,6 +24,8 @@ import com.pointcloud.service.TaskSubmissionService;
 import javax.servlet.http.HttpServletResponse;
 import java.io.IOException;
 import java.util.List;
+import java.util.LinkedHashMap;
+import java.util.Map;
 
 @RestController
 @PreAuthorize("hasRole('ANNOTATOR')")
@@ -39,9 +42,21 @@ public class MyTaskController {
     }
 
     @GetMapping("/my/tasks")
-    public Result<PageResponse<DataPackageTaskResponse>> list(@RequestParam(required = false) TaskStatus status, @RequestParam(required = false) Integer page, @RequestParam(required = false) Integer pageSize,
+    public Result<PageResponse<DataPackageTaskResponse>> list(@RequestParam(required = false) TaskStatus status, @RequestParam(required = false) MyTaskTab tab, @RequestParam(required = false) Integer page, @RequestParam(required = false) Integer pageSize,
                                                        Authentication authentication) {
-        return Result.success(PageRequest.slice(taskService.listMyTasks((Long) authentication.getPrincipal(), status),page,pageSize));
+        List<DataPackageTaskResponse> values = taskService.listMyTasks((Long) authentication.getPrincipal(), status);
+        if (tab != null) values.removeIf(item -> !tab.includes(item.getStatus()));
+        return Result.success(PageRequest.slice(values,page,pageSize));
+    }
+
+    @GetMapping("/my/tasks/tab-counts")
+    public Result<Map<String, Long>> tabCounts(Authentication authentication) {
+        List<DataPackageTaskResponse> values = taskService.listMyTasks((Long) authentication.getPrincipal(), null);
+        Map<String, Long> counts = new LinkedHashMap<>();
+        for (MyTaskTab tab : MyTaskTab.values()) {
+            counts.put(tab.name(), values.stream().filter(item -> tab.includes(item.getStatus())).count());
+        }
+        return Result.success(counts);
     }
 
     @GetMapping("/tasks/{taskId}/download")
