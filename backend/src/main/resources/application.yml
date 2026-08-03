@@ -1,0 +1,55 @@
+# ============================================================
+# 点云数据全周期管理平台 - 后端配置
+# ------------------------------------------------------------
+# 说明：默认连接本地 MySQL 的 pointcloud_db；首次使用前请执行 CloudProject/sql/pointcloud_annotation_schema.sql。
+# 端口：8080
+# ============================================================
+server:
+  port: 8080
+  servlet:
+    context-path: /api
+
+spring:
+  application:
+    name: pointcloud-backend
+  datasource:
+    # 默认使用本机 MySQL；账号、密码始终可由环境变量覆盖，不写入版本库。
+    url: ${DB_URL:jdbc:mysql://127.0.0.1:3306/pointcloud_db?useUnicode=true&characterEncoding=utf8&useSSL=false&serverTimezone=Asia/Shanghai&allowPublicKeyRetrieval=true}
+    username: ${DB_USERNAME:root}
+    password: ${DB_PASSWORD:1234}
+    driver-class-name: ${DB_DRIVER:com.mysql.cj.jdbc.Driver}
+  jpa:
+    hibernate:
+      # 正式数据库由 sql/pointcloud_annotation_schema.sql 手动创建，避免 JPA 校验旧表结构。
+      ddl-auto: none
+    open-in-view: false
+  flyway:
+    # 数据库结构仅由 CloudProject/sql/pointcloud_annotation_schema.sql 手工初始化。
+    enabled: false
+  servlet:
+    multipart:
+      max-file-size: 1GB
+      max-request-size: 1GB
+  # 关闭 Spring Banner 简化控制台输出
+  main:
+    banner-mode: console
+
+mybatis-plus:
+  configuration:
+    map-underscore-to-camel-case: true
+
+# 日志级别
+logging:
+  level:
+    com.pointcloud: INFO
+    org.springframework: WARN
+
+# 所有原始数据、提交版本和未来的缩略图都存放在该根目录下。
+# 数据库只记录相对 storage_key，不记录机器绝对路径。
+app:
+  storage:
+    root: ${POINT_CLOUD_STORAGE_ROOT:./data/storage}
+  security:
+    # 部署时务必以 JWT_SECRET 覆盖默认值，并使用至少 32 字节的随机字符串。
+    jwt-secret: ${JWT_SECRET:change-this-local-development-secret-before-production-2026}
+    token-validity-hours: ${JWT_TOKEN_VALIDITY_HOURS:12}

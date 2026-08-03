@@ -1,0 +1,2 @@
+package com.pointcloud.dto;
+public final class PageRequest { private PageRequest(){} public static int page(Integer value){return value==null||value<1?1:value;} public static int size(Integer value){return value!=null&&(value==20||value==50)?value:10;} public static <T> PageResponse<T> slice(java.util.List<T> source,Integer page,Integer size){int p=page(page),s=size(size),from=Math.min((p-1)*s,source.size()),to=Math.min(from+s,source.size());return PageResponse.of(source.subList(from,to),source.size(),p,s);} }

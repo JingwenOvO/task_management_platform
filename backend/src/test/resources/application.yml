@@ -1,0 +1,14 @@
+spring:
+  datasource:
+    url: jdbc:h2:mem:uploadtest;MODE=MySQL;DB_CLOSE_DELAY=-1;DATABASE_TO_LOWER=TRUE
+  jpa:
+    hibernate:
+      ddl-auto: create-drop
+  flyway:
+    enabled: false
+app:
+  storage:
+    root: ${TEST_STORAGE_ROOT:./target/test-storage}
+  security:
+    jwt-secret: test-only-jwt-secret-must-be-at-least-32-bytes-long
+    token-validity-hours: 12
