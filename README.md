@@ -25,6 +25,12 @@ task_menagement_platform/
 └─ docs/                    # 需求、设计与实现文档
 ```
 
+## 文档索引
+
+- [数据库设计与字段说明](数据库初步设计.md)：当前 MySQL 表、字段、关系、状态、存储约定和删除策略。
+- [参考需求与技术设计](docs/reference/)：项目早期的功能构想与技术设计资料。
+- [superpowers 设计与实施记录](docs/superpowers/)：按日期归档的需求设计和实施计划。
+
 ## 环境要求
 
 - JDK 8 或更高版本
