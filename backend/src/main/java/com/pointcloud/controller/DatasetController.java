@@ -34,7 +34,7 @@ public class DatasetController {
 
     @GetMapping("/data-packages")
     public Result<PageResponse<DataPackageResponse>> listDataPackages(@RequestParam(required = false) Integer page, @RequestParam(required = false) Integer pageSize) {
-        return Result.success(PageRequest.slice(dataPackageService.listPackages(), page, pageSize));
+        return Result.success(dataPackageService.listPackages(page, pageSize));
     }
 
     @GetMapping("/data-packages/{id}")

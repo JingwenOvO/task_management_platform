@@ -42,10 +42,10 @@ class TaskSubmissionServiceIntegrationTest {
     @BeforeEach
     void prepareSchema() {
         jdbc.execute("DROP ALL OBJECTS");
-        jdbc.execute("CREATE TABLE data_packages (id BIGINT AUTO_INCREMENT PRIMARY KEY, package_name VARCHAR(255), task_type_id BIGINT, status VARCHAR(32), archive_storage_path VARCHAR(1024), content_storage_path VARCHAR(1024), uploaded_by BIGINT, created_at TIMESTAMP, updated_at TIMESTAMP)");
+        jdbc.execute("CREATE TABLE data_packages (id BIGINT AUTO_INCREMENT PRIMARY KEY, package_name VARCHAR(255), original_filename VARCHAR(512), task_type_id BIGINT, status VARCHAR(32), archive_storage_path VARCHAR(1024), content_storage_path VARCHAR(1024), sha256 VARCHAR(64), size_bytes BIGINT, uploaded_by BIGINT, failure_reason VARCHAR(2000), created_at TIMESTAMP, updated_at TIMESTAMP)");
         jdbc.execute("CREATE TABLE data_groups (id BIGINT AUTO_INCREMENT PRIMARY KEY, package_id BIGINT, group_name VARCHAR(128), storage_path VARCHAR(1024), human_storage_path VARCHAR(1024), frame_count INT, created_at TIMESTAMP, updated_at TIMESTAMP)");
         jdbc.execute("CREATE TABLE data_frames (id BIGINT AUTO_INCREMENT PRIMARY KEY, group_id BIGINT, frame_name VARCHAR(255), source_filename VARCHAR(512), source_format VARCHAR(32), storage_path VARCHAR(1024), sha256 VARCHAR(64), size_bytes BIGINT, created_at TIMESTAMP, updated_at TIMESTAMP)");
-        jdbc.execute("CREATE TABLE annotation_tasks (id BIGINT AUTO_INCREMENT PRIMARY KEY, task_code VARCHAR(64), group_id BIGINT, assignee_id BIGINT, status VARCHAR(32), assigned_at TIMESTAMP, created_at TIMESTAMP, updated_at TIMESTAMP)");
+        jdbc.execute("CREATE TABLE annotation_tasks (id BIGINT AUTO_INCREMENT PRIMARY KEY, task_code VARCHAR(64), group_id BIGINT, assignee_id BIGINT, status VARCHAR(32), submitted_frame_count INT NOT NULL DEFAULT 0, completed_frame_count INT NOT NULL DEFAULT 0, assigned_at TIMESTAMP, created_at TIMESTAMP, updated_at TIMESTAMP)");
         jdbc.execute("CREATE TABLE annotation_task_frames (id BIGINT AUTO_INCREMENT PRIMARY KEY, task_id BIGINT, frame_id BIGINT, ordinal INT, status VARCHAR(32), current_submission_frame_id BIGINT, submitted_at TIMESTAMP, completed_at TIMESTAMP)");
         jdbc.execute("CREATE TABLE task_submissions (id BIGINT AUTO_INCREMENT PRIMARY KEY, task_id BIGINT, version INT, submitted_by BIGINT, status VARCHAR(32), archive_storage_path VARCHAR(1024), archive_sha256 VARCHAR(64), archive_size_bytes BIGINT, manifest_json TEXT, submitted_at TIMESTAMP, created_at TIMESTAMP, updated_at TIMESTAMP)");
         jdbc.execute("CREATE TABLE task_submission_frames (id BIGINT AUTO_INCREMENT PRIMARY KEY, submission_id BIGINT, task_frame_id BIGINT, review_status VARCHAR(32), reviewed_by BIGINT, reviewed_at TIMESTAMP, review_comment VARCHAR(2000), created_at TIMESTAMP, updated_at TIMESTAMP)");
@@ -53,7 +53,7 @@ class TaskSubmissionServiceIntegrationTest {
         jdbc.update("INSERT INTO data_packages (id, package_name, task_type_id, status, uploaded_by) VALUES (1, 'sample', 1, 'READY', 99)");
         jdbc.update("INSERT INTO data_groups (id, package_id, group_name, storage_path, human_storage_path, frame_count) VALUES (2, 1, '0', 'source/1/0', 'source/1/0/human', 1)");
         jdbc.update("INSERT INTO data_frames (id, group_id, frame_name, source_filename, source_format, storage_path, sha256, size_bytes) VALUES (3, 2, '000001', '000001.obj', 'OBJ', 'source/1/0/human/000001.obj', 'a', 1)");
-        jdbc.update("INSERT INTO annotation_tasks (id, task_code, group_id, assignee_id, status) VALUES (4, 'PCAT-P1-G2', 7, 42, 'ASSIGNED')");
+        jdbc.update("INSERT INTO annotation_tasks (id, task_code, group_id, assignee_id, status) VALUES (4, 'PCAT-P1-G2', 2, 42, 'ASSIGNED')");
         jdbc.update("INSERT INTO annotation_task_frames (id, task_id, frame_id, ordinal, status) VALUES (5, 4, 3, 1, 'NOT_STARTED')");
     }
 

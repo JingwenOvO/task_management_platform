@@ -16,6 +16,8 @@ public class DataPackageResponse {
     private DatasetStatus status;
     private Long groupCount;
     private Long frameCount;
+    private Long submittedFrameCount;
+    private Long completedFrameCount;
     private String archiveStoragePath;
     private String contentStoragePath;
     private String failureReason;

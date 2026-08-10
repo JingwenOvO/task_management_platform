@@ -45,15 +45,18 @@ public class GroupTaskAssignmentService {
     private final UserAccountRepository userRepository;
     private final TaskTypeRepository taskTypeRepository;
     private final UserTaskQualificationRepository qualificationRepository;
+    private final OverviewSnapshotCache overviewCache;
 
     public GroupTaskAssignmentService(DataPackageMapper packageMapper, DataGroupMapper groupMapper, DataFrameMapper frameMapper,
                                       AnnotationTaskMapper taskMapper, AnnotationTaskFrameMapper taskFrameMapper,
                                       TaskAssignmentLogMapper logMapper, UserAccountRepository userRepository,
-                                      TaskTypeRepository taskTypeRepository, UserTaskQualificationRepository qualificationRepository, TaskReviewMapper reviewMapper) {
+                                      TaskTypeRepository taskTypeRepository, UserTaskQualificationRepository qualificationRepository, TaskReviewMapper reviewMapper,
+                                      OverviewSnapshotCache overviewCache) {
         this.packageMapper = packageMapper; this.groupMapper = groupMapper; this.frameMapper = frameMapper;
         this.taskMapper = taskMapper; this.taskFrameMapper = taskFrameMapper; this.logMapper = logMapper;
         this.userRepository = userRepository; this.taskTypeRepository = taskTypeRepository; this.qualificationRepository = qualificationRepository;
         this.reviewMapper = reviewMapper;
+        this.overviewCache = overviewCache;
     }
 
     @Transactional(readOnly = true)
@@ -78,6 +81,7 @@ public class GroupTaskAssignmentService {
         if (task == null) {
             task = new AnnotationTaskRecord();
             task.setGroupId(groupId); task.setAssigneeId(assignee.getId()); task.setStatus(TaskStatus.ASSIGNED);
+            task.setSubmittedFrameCount(0); task.setCompletedFrameCount(0);
             task.setCreatedAt(now); task.setAssignedAt(now); task.setUpdatedAt(now);
             taskMapper.insert(task);
             List<DataFrameRecord> frames = frameMapper.selectByGroupIdOrderByFrameName(groupId);
@@ -90,6 +94,7 @@ public class GroupTaskAssignmentService {
         } else {
             if (task.getStatus() == TaskStatus.COMPLETED || task.getStatus() == TaskStatus.UNDER_REVIEW) throw new IllegalArgumentException("Completed or under-review tasks cannot be reassigned");
             task.setAssigneeId(assignee.getId()); task.setStatus(TaskStatus.ASSIGNED); task.setAssignedAt(now); task.setUpdatedAt(now);
+            task.setSubmittedFrameCount(0); task.setCompletedFrameCount(0);
             taskMapper.updateById(task);
             taskFrameMapper.update(null, new LambdaUpdateWrapper<AnnotationTaskFrameRecord>()
                     .eq(AnnotationTaskFrameRecord::getTaskId, task.getId())
@@ -101,6 +106,7 @@ public class GroupTaskAssignmentService {
         TaskAssignmentLogRecord log = new TaskAssignmentLogRecord();
         log.setTaskId(task.getId()); log.setAssigneeId(assignee.getId()); log.setOperatorId(operator.getId()); log.setCreatedAt(now);
         logMapper.insert(log);
+        overviewCache.invalidateAfterCommit();
         return response(group);
     }
 
@@ -108,9 +114,8 @@ public class GroupTaskAssignmentService {
         AnnotationTaskRecord task = taskMapper.selectByGroupId(group.getId());
         if (task == null) return new DataPackageGroupTaskResponse(group.getId(), group.getGroupName(), group.getFrameCount(), null, null, null, null, null, null, 0, 0, null);
         UserAccount assignee = task.getAssigneeId() == null ? null : requireUser(task.getAssigneeId());
-        List<AnnotationTaskFrameRecord> frames = taskFrameMapper.selectByTaskId(task.getId());
-        int submitted = (int) frames.stream().filter(frame -> "PENDING_REVIEW".equals(frame.getStatus()) || "COMPLETED".equals(frame.getStatus())).count();
-        int completed = (int) frames.stream().filter(frame -> "COMPLETED".equals(frame.getStatus())).count();
+        int submitted = task.getSubmittedFrameCount() == null ? 0 : task.getSubmittedFrameCount();
+        int completed = task.getCompletedFrameCount() == null ? 0 : task.getCompletedFrameCount();
         return new DataPackageGroupTaskResponse(group.getId(), group.getGroupName(), group.getFrameCount(), task.getId(), task.getStatus(),
                 task.getAssigneeId(), assignee == null ? null : assignee.getDisplayName(), task.getCreatedAt(), task.getAssignedAt(), submitted, completed, reviewMapper.selectLatestCommentByTaskId(task.getId()));
     }

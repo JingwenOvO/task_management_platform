@@ -6,10 +6,12 @@ import com.pointcloud.entity.AnnotationTaskRecord;
 import com.pointcloud.entity.DataFrameRecord;
 import com.pointcloud.entity.DataGroup;
 import com.pointcloud.entity.DataPackage;
+import com.pointcloud.entity.TaskSubmissionRecord;
 import com.pointcloud.mapper.AnnotationTaskFrameMapper;
 import com.pointcloud.mapper.DataFrameMapper;
 import com.pointcloud.mapper.DataGroupMapper;
 import com.pointcloud.mapper.DataPackageMapper;
+import com.pointcloud.mapper.TaskSubmissionMapper;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
 
@@ -22,6 +24,7 @@ import java.nio.file.Path;
 import java.nio.file.Paths;
 import java.util.List;
 import java.util.zip.ZipEntry;
+import java.util.zip.ZipInputStream;
 import java.util.zip.ZipOutputStream;
 
 @Service
@@ -31,13 +34,15 @@ public class DataPackageTaskDownloadService {
     private final DataFrameMapper frameMapper;
     private final DataGroupMapper groupMapper;
     private final DataPackageMapper packageMapper;
+    private final TaskSubmissionMapper submissionMapper;
     @Value("${app.storage.root}") private String storageRoot;
     private Path rootPath;
 
     public DataPackageTaskDownloadService(DataPackageTaskService taskService, AnnotationTaskFrameMapper taskFrameMapper,
-                                          DataFrameMapper frameMapper, DataGroupMapper groupMapper, DataPackageMapper packageMapper) {
+                                          DataFrameMapper frameMapper, DataGroupMapper groupMapper, DataPackageMapper packageMapper,
+                                          TaskSubmissionMapper submissionMapper) {
         this.taskService = taskService; this.taskFrameMapper = taskFrameMapper; this.frameMapper = frameMapper;
-        this.groupMapper = groupMapper; this.packageMapper = packageMapper;
+        this.groupMapper = groupMapper; this.packageMapper = packageMapper; this.submissionMapper = submissionMapper;
     }
 
     @PostConstruct void initialize() { rootPath = Paths.get(storageRoot).toAbsolutePath().normalize(); }
@@ -73,15 +78,57 @@ public class DataPackageTaskDownloadService {
         DataGroup group = groupMapper.selectById(task.getGroupId());
         DataPackage dataPackage = packageMapper.selectById(group.getPackageId());
         Path skele = rootPath.resolve("source").resolve(String.valueOf(dataPackage.getId())).resolve(group.getGroupName()).resolve("skele");
-        if (!Files.isDirectory(skele)) throw new IOException("提交结果文件不存在");
         response.setContentType("application/zip");
         response.setHeader("Content-Disposition", attachmentName(dataPackage.getPackageName() + "-" + group.getGroupName() + "-skele.zip"));
-        try (ZipOutputStream zip = new ZipOutputStream(response.getOutputStream()); java.util.stream.Stream<Path> paths = Files.walk(skele)) {
+        try (ZipOutputStream zip = new ZipOutputStream(response.getOutputStream())) {
+            String entryPrefix = dataPackage.getPackageName() + "/" + group.getGroupName() + "/skele/";
+            if (containsFiles(skele)) writeSkeleDirectory(zip, skele, entryPrefix);
+            else writeLatestSubmissionArchive(zip, taskId, entryPrefix);
+        }
+    }
+
+    private boolean containsFiles(Path directory) throws IOException {
+        if (!Files.isDirectory(directory)) return false;
+        try (java.util.stream.Stream<Path> paths = Files.walk(directory)) {
+            return paths.anyMatch(Files::isRegularFile);
+        }
+    }
+
+    private void writeSkeleDirectory(ZipOutputStream zip, Path skele, String entryPrefix) throws IOException {
+        try (java.util.stream.Stream<Path> paths = Files.walk(skele)) {
             for (Path item : (Iterable<Path>) paths.filter(Files::isRegularFile)::iterator) {
-                zip.putNextEntry(new ZipEntry(dataPackage.getPackageName() + "/" + group.getGroupName() + "/skele/" + skele.relativize(item).toString().replace('\\', '/')));
-                Files.copy(item, zip); zip.closeEntry();
+                zip.putNextEntry(new ZipEntry(entryPrefix + skele.relativize(item).toString().replace('\\', '/')));
+                Files.copy(item, zip);
+                zip.closeEntry();
             }
         }
+    }
+
+    private void writeLatestSubmissionArchive(ZipOutputStream zip, Long taskId, String entryPrefix) throws IOException {
+        if (submissionMapper == null) throw new IOException("提交结果文件不存在");
+        List<TaskSubmissionRecord> submissions = submissionMapper.selectList(new com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper<TaskSubmissionRecord>()
+                .eq(TaskSubmissionRecord::getTaskId, taskId).orderByDesc(TaskSubmissionRecord::getVersion).last("LIMIT 1"));
+        if (submissions.isEmpty()) throw new IOException("提交结果文件不存在");
+        Path archive = rootPath.resolve(submissions.get(0).getArchiveStoragePath()).normalize();
+        if (!archive.startsWith(rootPath) || !Files.isRegularFile(archive)) throw new IOException("最新提交归档不存在");
+
+        int copied = 0;
+        try (ZipInputStream input = new ZipInputStream(Files.newInputStream(archive))) {
+            ZipEntry source;
+            while ((source = input.getNextEntry()) != null) {
+                if (source.isDirectory()) continue;
+                String name = source.getName().replace('\\', '/');
+                String filename = name.substring(name.lastIndexOf('/') + 1);
+                if (!filename.endsWith("_skeleton.obj") && !filename.endsWith("_skeleton.json")) continue;
+                zip.putNextEntry(new ZipEntry(entryPrefix + filename));
+                byte[] buffer = new byte[8192];
+                int read;
+                while ((read = input.read(buffer)) >= 0) zip.write(buffer, 0, read);
+                zip.closeEntry();
+                copied++;
+            }
+        }
+        if (copied == 0) throw new IOException("最新提交归档中没有骨架结果文件");
     }
 
     private AnnotationTaskRecord requireDownloadableTask(Long userId, Long taskId) {

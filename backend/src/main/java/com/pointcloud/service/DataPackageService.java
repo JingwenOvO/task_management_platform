@@ -6,6 +6,9 @@ import com.pointcloud.dto.DataGroupResponse;
 import com.pointcloud.dto.DataPackageFrameResponse;
 import com.pointcloud.dto.DataPackageResponse;
 import com.pointcloud.dto.DataPackageUploadProgressResponse;
+import com.pointcloud.dto.DataPackageProgressRow;
+import com.pointcloud.dto.PageRequest;
+import com.pointcloud.dto.PageResponse;
 import com.pointcloud.entity.DataFrameRecord;
 import com.pointcloud.entity.DataGroup;
 import com.pointcloud.entity.DataPackage;
@@ -43,8 +46,10 @@ import java.time.LocalDateTime;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.HashSet;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Locale;
+import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
 import java.util.stream.Collectors;
@@ -69,6 +74,7 @@ public class DataPackageService {
     private final TaskExecutor datasetUploadExecutor;
     private final TransactionTemplate transactionTemplate;
     private final JdbcTemplate jdbcTemplate;
+    private final OverviewSnapshotCache overviewCache;
 
     @Value("${app.storage.root}")
     private String storageRoot;
@@ -79,7 +85,7 @@ public class DataPackageService {
                               DataFrameMapper frameMapper, TaskTypeRepository taskTypeRepository,
                               UserManagementService userManagementService, DatasetUploadProgressStore progressStore,
                               @Qualifier("datasetUploadExecutor") TaskExecutor datasetUploadExecutor,
-                              TransactionTemplate transactionTemplate, JdbcTemplate jdbcTemplate) {
+                              TransactionTemplate transactionTemplate, JdbcTemplate jdbcTemplate, OverviewSnapshotCache overviewCache) {
         this.packageMapper = packageMapper;
         this.groupMapper = groupMapper;
         this.frameMapper = frameMapper;
@@ -89,6 +95,7 @@ public class DataPackageService {
         this.datasetUploadExecutor = datasetUploadExecutor;
         this.transactionTemplate = transactionTemplate;
         this.jdbcTemplate = jdbcTemplate;
+        this.overviewCache = overviewCache;
     }
 
     @PostConstruct
@@ -188,6 +195,7 @@ public class DataPackageService {
         TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronizationAdapter() {
             @Override public void afterCommit() {
                 cleanupDeletedStorage(dataPackage.getContentStoragePath(), submissionPaths);
+                overviewCache.invalidate();
             }
         });
     }
@@ -211,6 +219,7 @@ public class DataPackageService {
         Path finalDirectory = rootPath.resolve("source").resolve(String.valueOf(packageId));
         try {
             transactionTemplate.executeWithoutResult(status -> processUploadInTransaction(packageId, stagingDirectory, finalDirectory));
+            overviewCache.invalidate();
         } catch (RuntimeException exception) {
             cleanupPath(finalDirectory, exception);
             cleanupPath(stagingDirectory, exception);
@@ -312,6 +321,7 @@ public class DataPackageService {
             dataPackage.setStatus(DatasetStatus.READY);
             dataPackage.setUpdatedAt(LocalDateTime.now());
             packageMapper.updateById(dataPackage);
+            overviewCache.invalidateAfterCommit();
             deleteRecursively(stagingDirectory);
             return toResponse(dataPackage, taskType.getCode());
         } catch (IOException exception) {
@@ -326,10 +336,24 @@ public class DataPackageService {
     }
 
     @Transactional(readOnly = true)
-    public List<DataPackageResponse> listPackages() {
-        return packageMapper.selectAllByCreatedAtDesc().stream()
-                .map(item -> toResponse(item, taskTypeCode(item.getTaskTypeId())))
-                .collect(Collectors.toList());
+    public PageResponse<DataPackageResponse> listPackages(Integer page, Integer pageSize) {
+        int resolvedPage = PageRequest.page(page);
+        int resolvedPageSize = PageRequest.size(pageSize);
+        long total = packageMapper.selectCount(null);
+        List<DataPackage> dataPackages = packageMapper.selectPageByCreatedAtDesc(
+                (long) (resolvedPage - 1) * resolvedPageSize, resolvedPageSize);
+        if (dataPackages.isEmpty()) return PageResponse.of(List.of(), total, resolvedPage, resolvedPageSize);
+
+        List<Long> packageIds = dataPackages.stream().map(DataPackage::getId).collect(Collectors.toList());
+        Map<Long, DataPackageProgressRow> progressByPackageId = new HashMap<>();
+        for (DataPackageProgressRow row : packageMapper.selectProgressByPackageIds(packageIds)) {
+            progressByPackageId.put(row.getPackageId(), row);
+        }
+        List<DataPackageResponse> records = dataPackages.stream().map(dataPackage -> {
+            DataPackageProgressRow progress = progressByPackageId.get(dataPackage.getId());
+            return toResponse(dataPackage, taskTypeCode(dataPackage.getTaskTypeId()), progress);
+        }).collect(Collectors.toList());
+        return PageResponse.of(records, total, resolvedPage, resolvedPageSize);
     }
 
     @Transactional(readOnly = true)
@@ -413,8 +437,18 @@ public class DataPackageService {
     private DataPackageResponse toResponse(DataPackage dataPackage, String taskTypeCode) {
         return new DataPackageResponse(dataPackage.getId(), dataPackage.getPackageName(), dataPackage.getOriginalFilename(),
                 taskTypeCode, dataPackage.getStatus(), groupMapper.countByPackageId(dataPackage.getId()),
-                frameMapper.countByPackageId(dataPackage.getId()), dataPackage.getArchiveStoragePath(),
+                frameMapper.countByPackageId(dataPackage.getId()), 0L, 0L, dataPackage.getArchiveStoragePath(),
                 dataPackage.getContentStoragePath(), dataPackage.getFailureReason(), dataPackage.getCreatedAt());
+    }
+
+    private DataPackageResponse toResponse(DataPackage dataPackage, String taskTypeCode, DataPackageProgressRow progress) {
+        long groupCount = progress == null || progress.getGroupCount() == null ? 0L : progress.getGroupCount();
+        long frameCount = progress == null || progress.getFrameCount() == null ? 0L : progress.getFrameCount();
+        long submittedFrameCount = progress == null || progress.getSubmittedFrameCount() == null ? 0L : progress.getSubmittedFrameCount();
+        long completedFrameCount = progress == null || progress.getCompletedFrameCount() == null ? 0L : progress.getCompletedFrameCount();
+        return new DataPackageResponse(dataPackage.getId(), dataPackage.getPackageName(), dataPackage.getOriginalFilename(),
+                taskTypeCode, dataPackage.getStatus(), groupCount, frameCount, submittedFrameCount, completedFrameCount,
+                dataPackage.getArchiveStoragePath(), dataPackage.getContentStoragePath(), dataPackage.getFailureReason(), dataPackage.getCreatedAt());
     }
 
     private DataPackage requirePackage(Long packageId) {

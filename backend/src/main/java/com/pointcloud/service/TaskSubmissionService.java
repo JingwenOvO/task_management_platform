@@ -61,6 +61,8 @@ public class TaskSubmissionService {
     private final TaskSubmissionFrameMapper submissionFrameMapper;
     private final TaskSubmissionErrorMapper submissionErrorMapper;
     private final ObjectMapper objectMapper;
+    private final TaskProgressService taskProgressService;
+    private final OverviewSnapshotCache overviewCache;
 
     @Value("${app.storage.root}") private String storageRoot;
     private Path root;
@@ -69,7 +71,8 @@ public class TaskSubmissionService {
                                  DataFrameMapper frameMapper, TaskSubmissionMapper submissionMapper,
                                  TaskSubmissionFrameMapper submissionFrameMapper,
                                  TaskSubmissionErrorMapper submissionErrorMapper, ObjectMapper objectMapper,
-                                 DataGroupMapper groupMapper, DataPackageMapper packageMapper) {
+                                 DataGroupMapper groupMapper, DataPackageMapper packageMapper,
+                                 TaskProgressService taskProgressService, OverviewSnapshotCache overviewCache) {
         this.taskMapper = taskMapper;
         this.taskFrameMapper = taskFrameMapper;
         this.frameMapper = frameMapper;
@@ -79,6 +82,8 @@ public class TaskSubmissionService {
         this.submissionFrameMapper = submissionFrameMapper;
         this.submissionErrorMapper = submissionErrorMapper;
         this.objectMapper = objectMapper;
+        this.taskProgressService = taskProgressService;
+        this.overviewCache = overviewCache;
     }
 
     @PostConstruct
@@ -180,6 +185,8 @@ public class TaskSubmissionService {
             task.setStatus(allSubmitted ? TaskStatus.PENDING_REVIEW : TaskStatus.ASSIGNED);
             task.setUpdatedAt(now);
             taskMapper.updateById(task);
+            taskProgressService.recalculate(taskId);
+            overviewCache.invalidateAfterCommit();
             return new SubmissionResponse(submission.getId(), taskId, version, submission.getStatus(), accepted.size(), now);
         } finally {
             deleteTree(temporary);

@@ -28,15 +28,17 @@ public class UserManagementService {
     private final TaskTypeRepository taskTypeRepository;
     private final UserTaskQualificationRepository qualificationRepository;
     private final PasswordEncoder passwordEncoder;
+    private final OverviewSnapshotCache overviewCache;
 
     public UserManagementService(UserAccountRepository userRepository,
                                  TaskTypeRepository taskTypeRepository,
                                  UserTaskQualificationRepository qualificationRepository,
-                                 PasswordEncoder passwordEncoder) {
+                                 PasswordEncoder passwordEncoder, OverviewSnapshotCache overviewCache) {
         this.userRepository = userRepository;
         this.taskTypeRepository = taskTypeRepository;
         this.qualificationRepository = qualificationRepository;
         this.passwordEncoder = passwordEncoder;
+        this.overviewCache = overviewCache;
     }
 
     @Transactional
@@ -63,6 +65,7 @@ public class UserManagementService {
             qualifications.add(qualification);
         }
         qualificationRepository.saveAll(qualifications);
+        overviewCache.invalidateAfterCommit();
         return toSummary(user, getTaskType(POINT_CLOUD_POSE));
     }
 
@@ -109,6 +112,7 @@ public class UserManagementService {
             qualification.setQualifiedBy(null);
         }
         qualificationRepository.save(qualification);
+        overviewCache.invalidateAfterCommit();
         return toSummary(target, taskType);
     }
 

@@ -101,6 +101,8 @@ td input { max-width: 160px; }
 .task-file-select:hover { border-color: #93b4ef; background: #eff6ff; color: #1d4ed8; }
 .task-file-select input { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); clip-path: inset(50%); white-space: nowrap; }
 .task-file-select span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.reason-button { display: block; margin-top: 7px; padding: 0; border: 0; background: transparent; color: #2563eb; font-size: 12px; font-weight: 600; }
+.reason-button:hover { color: #1d4ed8; text-decoration: underline; }
 .empty-action { color: #98a2b3; }
 .badge { padding: 4px 9px; border-radius: 20px; font-size: 12px; }
 .ok { background: #eafaf0; color: #16794c; }
@@ -111,6 +113,14 @@ td input { max-width: 160px; }
 .modal-mask { position: fixed; inset: 0; z-index: 10; display: grid; place-items: center; padding: 20px; background: #10182866; }
 .assignment-modal { width: min(560px, 100%); max-height: calc(100vh - 40px); overflow: auto; padding: 22px; border-radius: 13px; background: #fff; box-shadow: 0 24px 80px #10182855; }
 .assignment-modal .people-search { margin: 14px 0; }
+.review-dialog { width: min(560px, 100%); max-height: calc(100vh - 40px); overflow: auto; padding: 22px; border-radius: 13px; background: #fff; box-shadow: 0 24px 80px #10182855; }
+.review-comment-label { display: grid; gap: 8px; margin: 15px 0 5px; color: #344054; font-size: 14px; font-weight: 600; }
+.review-comment-label textarea { width: 100%; resize: vertical; min-height: 150px; padding: 11px 12px; border: 1px solid #cbd5e1; border-radius: 8px; color: #1d2939; font: inherit; line-height: 1.6; }
+.review-comment-label textarea:focus { outline: 2px solid #bfdbfe; border-color: #60a5fa; }
+.comment-count { display: block; color: #98a2b3; text-align: right; }
+.dialog-actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 18px; }
+.dialog-actions .danger { margin-left: 0; }
+.reason-content { margin: 16px 0 0; padding: 14px; border-radius: 9px; background: #fff7f6; color: #7a271a; line-height: 1.75; white-space: pre-wrap; overflow-wrap: anywhere; }
 .assignee-list { display: grid; gap: 8px; max-height: 270px; overflow: auto; margin-bottom: 16px; }
 .assignee-list button { text-align: left; background: #f8fafc; border: 1px solid #e4e7ec; }
 .assignee-list button.selected { border-color: #2563eb; background: #eff6ff; color: #1d4ed8; }

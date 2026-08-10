@@ -40,13 +40,18 @@ public class TaskReviewService {
     private final DataPackageMapper packageMapper;
     private final UserAccountRepository users;
     private final DataPackageTaskDownloadService downloadService;
+    private final TaskProgressService taskProgressService;
+    private final OverviewSnapshotCache overviewCache;
 
     public TaskReviewService(TaskSubmissionMapper submissionMapper, TaskSubmissionFrameMapper submissionFrameMapper, TaskReviewMapper reviewMapper,
                              AnnotationTaskMapper taskMapper, AnnotationTaskFrameMapper taskFrameMapper, DataGroupMapper groupMapper,
-                             DataPackageMapper packageMapper, UserAccountRepository users, DataPackageTaskDownloadService downloadService) {
+                             DataPackageMapper packageMapper, UserAccountRepository users, DataPackageTaskDownloadService downloadService,
+                             TaskProgressService taskProgressService, OverviewSnapshotCache overviewCache) {
         this.submissionMapper = submissionMapper; this.submissionFrameMapper = submissionFrameMapper; this.reviewMapper = reviewMapper;
         this.taskMapper = taskMapper; this.taskFrameMapper = taskFrameMapper; this.groupMapper = groupMapper; this.packageMapper = packageMapper;
         this.users = users; this.downloadService = downloadService;
+        this.taskProgressService = taskProgressService;
+        this.overviewCache = overviewCache;
     }
 
     @Transactional(readOnly = true)
@@ -63,6 +68,7 @@ public class TaskReviewService {
         if (task.getStatus() != TaskStatus.PENDING_REVIEW && task.getStatus() != TaskStatus.UNDER_REVIEW) throw new IllegalArgumentException("只有待审核或审核中任务可以下载结果");
         if (task.getStatus() == TaskStatus.PENDING_REVIEW) {
             task.setStatus(TaskStatus.UNDER_REVIEW); task.setUpdatedAt(LocalDateTime.now()); taskMapper.updateById(task);
+            overviewCache.invalidateAfterCommit();
         }
         downloadService.downloadSubmissionResults(taskId, response);
     }
@@ -72,6 +78,7 @@ public class TaskReviewService {
         AnnotationTaskRecord task = requireTask(taskId);
         if (task.getStatus() != TaskStatus.UNDER_REVIEW) throw new IllegalArgumentException("当前任务不在审核中");
         task.setStatus(TaskStatus.PENDING_REVIEW); task.setUpdatedAt(LocalDateTime.now()); taskMapper.updateById(task);
+        overviewCache.invalidateAfterCommit();
         return toResponse(task);
     }
 
@@ -108,6 +115,8 @@ public class TaskReviewService {
             review.setDecision(decision); review.setComment(comment); review.setReviewedAt(now); reviewMapper.insert(review);
         }
         task.setStatus(decision == SubmissionStatus.APPROVED ? TaskStatus.COMPLETED : TaskStatus.REJECTED); task.setUpdatedAt(now); taskMapper.updateById(task);
+        taskProgressService.recalculate(taskId);
+        overviewCache.invalidateAfterCommit();
         return toResponse(task);
     }
 

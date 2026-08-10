@@ -16,6 +16,8 @@ public class AnnotationTaskRecord {
     @TableField("group_id") private Long groupId;
     @TableField("assignee_id") private Long assigneeId;
     private TaskStatus status;
+    @TableField("submitted_frame_count") private Integer submittedFrameCount;
+    @TableField("completed_frame_count") private Integer completedFrameCount;
     @TableField("assigned_at") private LocalDateTime assignedAt;
     @TableField("created_at") private LocalDateTime createdAt;
     @TableField("updated_at") private LocalDateTime updatedAt;

@@ -22,6 +22,7 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.Paths;
 import java.time.LocalDateTime;
+import java.util.List;
 import java.util.zip.ZipEntry;
 import java.util.zip.ZipOutputStream;
 
@@ -51,7 +52,7 @@ class DataPackageServiceIntegrationTest {
         jdbcTemplate.execute("CREATE TABLE data_packages (id BIGINT AUTO_INCREMENT PRIMARY KEY, package_name VARCHAR(255) NOT NULL UNIQUE, original_filename VARCHAR(512), task_type_id BIGINT NOT NULL, status VARCHAR(32) NOT NULL, archive_storage_path VARCHAR(1024), content_storage_path VARCHAR(1024), sha256 VARCHAR(64), size_bytes BIGINT, uploaded_by BIGINT NOT NULL, failure_reason TEXT, created_at TIMESTAMP NOT NULL, updated_at TIMESTAMP NOT NULL)");
         jdbcTemplate.execute("CREATE TABLE data_groups (id BIGINT AUTO_INCREMENT PRIMARY KEY, package_id BIGINT NOT NULL, group_name VARCHAR(128) NOT NULL, storage_path VARCHAR(1024) NOT NULL, human_storage_path VARCHAR(1024) NOT NULL, frame_count INT NOT NULL, created_at TIMESTAMP NOT NULL, updated_at TIMESTAMP NOT NULL)");
         jdbcTemplate.execute("CREATE TABLE data_frames (id BIGINT AUTO_INCREMENT PRIMARY KEY, group_id BIGINT NOT NULL, frame_name VARCHAR(255) NOT NULL, source_filename VARCHAR(512), source_format VARCHAR(32), storage_path VARCHAR(1024) NOT NULL, sha256 VARCHAR(64) NOT NULL, size_bytes BIGINT NOT NULL, created_at TIMESTAMP NOT NULL, updated_at TIMESTAMP NOT NULL)");
-        jdbcTemplate.execute("CREATE TABLE annotation_tasks (id BIGINT AUTO_INCREMENT PRIMARY KEY, group_id BIGINT NOT NULL, assignee_id BIGINT, status VARCHAR(32) NOT NULL, assigned_at TIMESTAMP, created_at TIMESTAMP NOT NULL, updated_at TIMESTAMP NOT NULL)");
+        jdbcTemplate.execute("CREATE TABLE annotation_tasks (id BIGINT AUTO_INCREMENT PRIMARY KEY, group_id BIGINT NOT NULL, assignee_id BIGINT, status VARCHAR(32) NOT NULL, submitted_frame_count INT NOT NULL DEFAULT 0, completed_frame_count INT NOT NULL DEFAULT 0, assigned_at TIMESTAMP, created_at TIMESTAMP NOT NULL, updated_at TIMESTAMP NOT NULL)");
         jdbcTemplate.execute("CREATE TABLE annotation_task_frames (id BIGINT AUTO_INCREMENT PRIMARY KEY, task_id BIGINT NOT NULL, frame_id BIGINT NOT NULL, ordinal INT NOT NULL, status VARCHAR(32) NOT NULL, current_submission_frame_id BIGINT, submitted_at TIMESTAMP, completed_at TIMESTAMP)");
         jdbcTemplate.execute("CREATE TABLE task_assignment_logs (id BIGINT AUTO_INCREMENT PRIMARY KEY, task_id BIGINT NOT NULL, assignee_id BIGINT NOT NULL, operator_id BIGINT NOT NULL, created_at TIMESTAMP NOT NULL)");
         jdbcTemplate.execute("CREATE TABLE task_submissions (id BIGINT AUTO_INCREMENT PRIMARY KEY, task_id BIGINT NOT NULL, version INT NOT NULL, submitted_by BIGINT NOT NULL, status VARCHAR(32) NOT NULL, archive_storage_path VARCHAR(1024) NOT NULL, archive_sha256 VARCHAR(64) NOT NULL, archive_size_bytes BIGINT NOT NULL, manifest_json TEXT NOT NULL, submitted_at TIMESTAMP NOT NULL, created_at TIMESTAMP NOT NULL, updated_at TIMESTAMP NOT NULL)");
@@ -118,6 +119,23 @@ class DataPackageServiceIntegrationTest {
         assertThat(jdbcTemplate.queryForObject("SELECT COUNT(*) FROM data_frames", Long.class)).isZero();
         assertThat(Files.exists(published)).isFalse();
         assertThat(service.upload(adminId, zip("delete-me.zip", "delete-me/0/human/000002.obj", "v 0 0 0\n")).getStatus().name()).isEqualTo("READY");
+    }
+
+    @Test
+    void listsOnlyCurrentPagePackageProgressFromTaskCounters() throws Exception {
+        DataPackageResponse uploaded = service.upload(adminId, zip("progress-count.zip",
+                "progress-count/0/human/000001.obj", "v 0 0 0\n",
+                "progress-count/0/human/000002.obj", "v 1 1 1\n",
+                "progress-count/0/human/000003.obj", "v 2 2 2\n"));
+        Long groupId = service.listGroups(uploaded.getId()).get(0).getId();
+        jdbcTemplate.update("INSERT INTO annotation_tasks (id, group_id, assignee_id, status, submitted_frame_count, completed_frame_count, created_at, updated_at) VALUES (900, ?, ?, 'ASSIGNED', 2, 1, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP)", groupId, adminId);
+
+        DataPackageResponse item = service.listPackages(1, 10).getRecords().get(0);
+
+        assertThat(item.getPackageName()).isEqualTo("progress-count");
+        assertThat(item.getFrameCount()).isEqualTo(3L);
+        assertThat(item.getSubmittedFrameCount()).isEqualTo(2L);
+        assertThat(item.getCompletedFrameCount()).isEqualTo(1L);
     }
 
     private void ensureTaskType() {

@@ -103,6 +103,8 @@ CREATE TABLE annotation_tasks (
     group_id BIGINT NOT NULL,
     assignee_id BIGINT NULL,
     status VARCHAR(32) NOT NULL COMMENT 'ASSIGNED/PENDING_REVIEW/UNDER_REVIEW/REJECTED/COMPLETED',
+    submitted_frame_count INT NOT NULL DEFAULT 0 COMMENT '当前已提交帧数，状态为 PENDING_REVIEW 或 COMPLETED',
+    completed_frame_count INT NOT NULL DEFAULT 0 COMMENT '当前审核通过帧数，状态为 COMPLETED',
     assigned_at TIMESTAMP NULL,
     created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
     updated_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
@@ -204,10 +206,24 @@ CREATE TABLE task_reviews (
 
 CREATE INDEX idx_data_groups_package ON data_groups(package_id);
 CREATE INDEX idx_data_frames_group ON data_frames(group_id);
+CREATE INDEX idx_annotation_tasks_group ON annotation_tasks(group_id);
 CREATE INDEX idx_annotation_tasks_assignee_status ON annotation_tasks(assignee_id, status);
 CREATE INDEX idx_task_frames_task_status ON annotation_task_frames(task_id, status);
+CREATE INDEX idx_task_frames_task_frame_status ON annotation_task_frames(task_id, frame_id, status);
 CREATE INDEX idx_submission_frames_task_frame ON task_submission_frames(task_frame_id);
 CREATE INDEX idx_submission_errors_submission ON task_submission_errors(submission_id);
+
+-- 已存在的 pointcloud_db 升级时，请单独执行以下语句一次（新建数据库无需执行）：
+-- ALTER TABLE annotation_tasks ADD COLUMN submitted_frame_count INT NOT NULL DEFAULT 0 COMMENT '当前已提交帧数，状态为 PENDING_REVIEW 或 COMPLETED' AFTER status;
+-- ALTER TABLE annotation_tasks ADD COLUMN completed_frame_count INT NOT NULL DEFAULT 0 COMMENT '当前审核通过帧数，状态为 COMPLETED' AFTER submitted_frame_count;
+-- UPDATE annotation_tasks t LEFT JOIN (
+--   SELECT task_id,
+--          SUM(CASE WHEN status IN ('PENDING_REVIEW', 'COMPLETED') THEN 1 ELSE 0 END) AS submitted_count,
+--          SUM(CASE WHEN status = 'COMPLETED' THEN 1 ELSE 0 END) AS completed_count
+--   FROM annotation_task_frames GROUP BY task_id
+-- ) f ON f.task_id = t.id
+-- SET t.submitted_frame_count = COALESCE(f.submitted_count, 0),
+--     t.completed_frame_count = COALESCE(f.completed_count, 0);
 
 -- 一期任务类型：点云骨架姿态标注。
 INSERT INTO task_types (code, name, enabled)

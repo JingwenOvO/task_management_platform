@@ -5,6 +5,8 @@ import {filterAnnotators} from './personnel'
 import {filterQualifiedAnnotators, groupActionText, groupStatusText} from './taskAssignment'
 import {isMeasurableUploadProgress, isTerminalUploadStatus} from './uploadProgress'
 import {canDownload, canSubmit, myTaskTabs, taskStatusText} from './taskWorkflow'
+import {canViewRejectionReason} from './rejectionReason'
+import {formatPackageProgress} from './packageProgress'
 
 const token = ref(localStorage.getItem('pc_token'))
 const current = ref(null)
@@ -30,6 +32,10 @@ const assignmentSearch = ref('')
 const selectedAssigneeId = ref(null)
 const resultFiles = ref({})
 const submissionProgress = ref({})
+const rejectingReview = ref(null)
+const rejectComment = ref('')
+const rejectSubmitting = ref(false)
+const rejectionReasonTask = ref(null)
 const peoplePager = ref({page:1,pageSize:10,total:0,totalPages:0})
 const packagePager = ref({page:1,pageSize:10,total:0,totalPages:0})
 const groupPager = ref({page:1,pageSize:10,total:0,totalPages:0})
@@ -58,6 +64,19 @@ const uploadProgressText = computed(() => {
 const say = text => {
   notice.value = text
   setTimeout(() => { notice.value = '' }, 4000)
+}
+
+async function errorMessage(error, fallback) {
+  const data = error.response?.data
+  if (data instanceof Blob) {
+    try {
+      const payload = JSON.parse(await data.text())
+      return payload.message || fallback
+    } catch (_) {
+      return fallback
+    }
+  }
+  return data?.message || error.message || fallback
 }
 
 async function signIn() {
@@ -287,21 +306,49 @@ async function submitTask(task) {
 async function doReview(review, decision) {
   try {
     if (decision === 'APPROVED') await api.approveReview(review.taskId)
-    else {
-      const comment = window.prompt('请输入整组驳回原因：')
-      if (!comment?.trim()) return
-      await api.rejectReview(review.taskId, comment.trim())
-    }
+    else return openRejectDialog(review)
     await openView('reviews')
-    say(decision === 'APPROVED' ? '审核已通过' : '已驳回，任务已退回标注员')
+    say('审核已通过')
   } catch (error) {
     say(error.response?.data?.message || '审核失败')
   }
 }
 
+function openRejectDialog(review) {
+  rejectingReview.value = review
+  rejectComment.value = ''
+}
+
+function closeRejectDialog() {
+  if (rejectSubmitting.value) return
+  rejectingReview.value = null
+  rejectComment.value = ''
+}
+
+async function confirmReject() {
+  const comment = rejectComment.value.trim()
+  if (!comment) return say('请填写驳回原因')
+  try {
+    rejectSubmitting.value = true
+    await api.rejectReview(rejectingReview.value.taskId, comment)
+    rejectingReview.value = null
+    rejectComment.value = ''
+    await openView('reviews')
+    say('已驳回，任务已退回标注员')
+  } catch (error) {
+    say(await errorMessage(error, '驳回失败'))
+  } finally {
+    rejectSubmitting.value = false
+  }
+}
+
+function openRejectionReason(task) {
+  rejectionReasonTask.value = task
+}
+
 async function startReview(group) {
   try { await api.startReview(group.taskId); await openTasks(selectedDataset.value); say('已开始审核，提交已锁定') }
-  catch (error) { say(error.response?.data?.message || '开始审核失败') }
+  catch (error) { say(await errorMessage(error, '开始审核失败')) }
 }
 async function startReviewFromQueue(review) {
   try {
@@ -309,7 +356,7 @@ async function startReviewFromQueue(review) {
     await openView('reviews')
     say('已开始审核，提交已锁定')
   } catch (error) {
-    say(error.response?.data?.message || '开始审核失败')
+    say(await errorMessage(error, '审核下载失败'))
   }
 }
 async function cancelReviewFromQueue(review) {
@@ -325,10 +372,7 @@ async function approveReview(group) {
   catch (error) { say(error.response?.data?.message || '审核通过失败') }
 }
 async function rejectReview(group) {
-  const comment = window.prompt('请输入整组驳回原因，可注明需要修改的帧：')
-  if (!comment?.trim()) return
-  try { await api.rejectReview(group.taskId, comment.trim()); await openTasks(selectedDataset.value); say('任务已驳回，等待整组重新提交') }
-  catch (error) { say(error.response?.data?.message || '驳回失败') }
+  openRejectDialog(group)
 }
 
 onMounted(async () => {
@@ -455,13 +499,13 @@ onBeforeUnmount(stopUploadPolling)
         <article v-if="!selectedDataset" class="panel">
           <div class="toolbar"><h3>已上传数据包</h3><button @click="loadPackages">刷新</button></div>
           <table>
-            <thead><tr><th>包名</th><th>原始文件名</th><th>状态</th><th>小组数</th><th>帧数</th><th>上传时间</th><th>操作</th></tr></thead>
+            <thead><tr><th>包名</th><th>原始文件名</th><th>状态</th><th>小组数</th><th>帧数</th><th>提交进度</th><th>完成进度</th><th>上传时间</th><th>操作</th></tr></thead>
             <tbody>
               <tr v-for="item in packages" :key="item.id">
-                <td>{{ item.packageName }}</td><td>{{ item.originalFilename }}</td><td><span :class="['badge', item.status === 'READY' ? 'ok' : 'muted']">{{ item.status }}</span></td><td>{{ item.groupCount }}</td><td>{{ item.frameCount }}</td><td>{{ item.createdAt }}</td>
+                <td>{{ item.packageName }}</td><td>{{ item.originalFilename }}</td><td><span :class="['badge', item.status === 'READY' ? 'ok' : 'muted']">{{ item.status }}</span></td><td>{{ item.groupCount }}</td><td>{{ item.frameCount }}</td><td>{{ formatPackageProgress(item.submittedFrameCount, item.frameCount) }}</td><td>{{ formatPackageProgress(item.completedFrameCount, item.frameCount) }}</td><td>{{ item.createdAt }}</td>
                 <td class="package-actions"><button :disabled="item.status !== 'READY'" @click="openTasks(item)">管理任务</button><button v-if="item.status === 'READY' || item.status === 'FAILED'" class="danger" @click="deleteDataPackage(item)">删除</button></td>
               </tr>
-              <tr v-if="!packages.length"><td colspan="7" class="empty">暂无数据包，请先上传 ZIP 文件。</td></tr>
+              <tr v-if="!packages.length"><td colspan="9" class="empty">暂无数据包，请先上传 ZIP 文件。</td></tr>
             </tbody>
           </table>
         </article>
@@ -501,6 +545,22 @@ onBeforeUnmount(stopUploadPolling)
         </section>
       </div>
 
+      <div v-if="rejectingReview" class="modal-mask" @click.self="closeRejectDialog">
+        <section class="review-dialog" role="dialog" aria-modal="true" aria-labelledby="reject-dialog-title">
+          <div class="toolbar"><div><h3 id="reject-dialog-title">整组驳回</h3><p>{{ rejectingReview.packageName || selectedDataset?.packageName }} / {{ rejectingReview.groupName }}</p></div><button :disabled="rejectSubmitting" @click="closeRejectDialog">关闭</button></div>
+          <label class="review-comment-label">驳回原因<textarea v-model="rejectComment" :disabled="rejectSubmitting" maxlength="2000" placeholder="请说明需要修改的问题、涉及帧和修改建议。" rows="7"></textarea></label>
+          <small class="comment-count">{{ rejectComment.length }}/2000</small>
+          <div class="dialog-actions"><button :disabled="rejectSubmitting" @click="closeRejectDialog">取消</button><button class="danger" :disabled="rejectSubmitting || !rejectComment.trim()" @click="confirmReject">{{ rejectSubmitting ? '正在驳回…' : '确认驳回' }}</button></div>
+        </section>
+      </div>
+
+      <div v-if="rejectionReasonTask" class="modal-mask" @click.self="rejectionReasonTask = null">
+        <section class="review-dialog" role="dialog" aria-modal="true" aria-labelledby="reason-dialog-title">
+          <div class="toolbar"><div><h3 id="reason-dialog-title">驳回原因</h3><p>{{ rejectionReasonTask.taskCode }} / {{ rejectionReasonTask.groupName }}</p></div><button @click="rejectionReasonTask = null">关闭</button></div>
+          <p class="reason-content">{{ rejectionReasonTask.lastReviewComment }}</p>
+        </section>
+      </div>
+
       <section v-if="view === 'my'" class="panel">
         <div class="my-task-toolbar">
           <div class="task-tabs" role="tablist" aria-label="我的任务状态">
@@ -509,7 +569,26 @@ onBeforeUnmount(stopUploadPolling)
           <div class="task-toolbar-actions"><button @click="api.downloadAll()">下载所有任务</button><button @click="refreshMine">刷新</button></div>
         </div>
         <p class="my-task-tip">下载后保留数据包、小组和 human 路径；提交 ZIP 可使用任意外层目录，但每帧必须含 <code>*_skeleton.obj</code> 与 <code>*_skeleton.json</code>。</p>
-        <table><thead><tr><th>任务</th><th>小组</th><th>帧数</th><th>提交进度</th><th>状态</th><th>下载</th><th>提交</th></tr></thead><tbody><tr v-for="task in my" :key="task.id"><td>{{ task.taskCode }}</td><td>{{ task.groupName }}</td><td>{{ task.frameCount }}</td><td>{{ task.submittedFrameCount || 0 }}/{{ task.frameCount }}</td><td><span :class="['badge', task.status === 'COMPLETED' ? 'ok' : task.status === 'REJECTED' ? 'danger-badge' : task.status === 'PENDING_REVIEW' || task.status === 'UNDER_REVIEW' ? 'warn' : 'muted']">{{ taskStatusText(task.status) }}</span><small v-if="task.lastReviewComment">{{ task.lastReviewComment }}</small></td><td><button v-if="canDownload(task.status)" @click="api.download(task.id)">下载任务</button><span v-else class="empty-action">—</span></td><td><div v-if="canSubmit(task.status)" class="submit-cell"><div class="submit-controls"><label class="task-file-select"><input type="file" accept=".zip" @change="event => { resultFiles[task.id] = event.target.files[0]; submissionProgress[task.id] = null }" /><span>{{ resultFiles[task.id]?.name || '选择结果 ZIP' }}</span></label><button class="primary" @click="submitTask(task)">提交任务</button></div><div v-if="submissionProgress[task.id]" :class="['submission-progress', {failed: submissionProgress[task.id].percent === null}]"><span>{{ submissionProgress[task.id].stage }}</span><progress v-if="submissionProgress[task.id].percent !== null" :value="submissionProgress[task.id].percent" max="100"></progress></div></div><span v-else class="empty-action">—</span></td></tr></tbody></table>
+        <table>
+          <thead><tr><th>任务</th><th>小组</th><th>帧数</th><th>提交进度</th><th>状态</th><th>下载</th><th>提交</th></tr></thead>
+          <tbody>
+            <tr v-for="task in my" :key="task.id">
+              <td>{{ task.taskCode }}</td><td>{{ task.groupName }}</td><td>{{ task.frameCount }}</td><td>{{ task.submittedFrameCount || 0 }}/{{ task.frameCount }}</td>
+              <td>
+                <span :class="['badge', task.status === 'COMPLETED' ? 'ok' : task.status === 'REJECTED' ? 'danger-badge' : task.status === 'PENDING_REVIEW' || task.status === 'UNDER_REVIEW' ? 'warn' : 'muted']">{{ taskStatusText(task.status) }}</span>
+                <button v-if="canViewRejectionReason(task)" class="reason-button" @click="openRejectionReason(task)">查看驳回原因</button>
+              </td>
+              <td><button v-if="canDownload(task.status)" @click="api.download(task.id)">下载任务</button><span v-else class="empty-action">—</span></td>
+              <td>
+                <div v-if="canSubmit(task.status)" class="submit-cell">
+                  <div class="submit-controls"><label class="task-file-select"><input type="file" accept=".zip" @change="event => { resultFiles[task.id] = event.target.files[0]; submissionProgress[task.id] = null }" /><span>{{ resultFiles[task.id]?.name || '选择结果 ZIP' }}</span></label><button class="primary" @click="submitTask(task)">提交任务</button></div>
+                  <div v-if="submissionProgress[task.id]" :class="['submission-progress', {failed: submissionProgress[task.id].percent === null}]"><span>{{ submissionProgress[task.id].stage }}</span><progress v-if="submissionProgress[task.id].percent !== null" :value="submissionProgress[task.id].percent" max="100"></progress></div>
+                </div>
+                <span v-else class="empty-action">—</span>
+              </td>
+            </tr>
+          </tbody>
+        </table>
         <p v-if="!my.length" class="empty">当前分类暂无任务。</p>
       </section>
 
