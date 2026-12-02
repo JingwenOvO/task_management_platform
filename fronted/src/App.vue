@@ -7,6 +7,7 @@ import {isMeasurableUploadProgress, isTerminalUploadStatus} from './uploadProgre
 import {canDownload, canSubmit, myTaskTabs, taskStatusText} from './taskWorkflow'
 import {canViewRejectionReason} from './rejectionReason'
 import {formatPackageProgress} from './packageProgress'
+import CardReviewView from './CardReviewView.vue'
 
 const token = ref(localStorage.getItem('pc_token'))
 const current = ref(null)
@@ -48,6 +49,14 @@ const peopleSearch = ref('')
 let uploadPollTimer = null
 
 const admin = computed(() => current.value?.role === 'ADMIN')
+const viewMeta = computed(() => ({
+  home: {eyebrow: 'POINT CLOUD ANNOTATION', title: '项目概览'},
+  people: {eyebrow: 'POINT CLOUD ANNOTATION', title: '人员信息'},
+  datasets: {eyebrow: 'POINT CLOUD ANNOTATION', title: '点云姿态标注'},
+  my: {eyebrow: 'POINT CLOUD ANNOTATION', title: '我的任务'},
+  reviews: {eyebrow: 'POINT CLOUD ANNOTATION', title: '任务审核'},
+  vectorReview: {eyebrow: 'VECTOR CARD REVIEW', title: '矢量图抽卡审核'}
+})[view.value] || {eyebrow: 'WORKFLOW PLATFORM', title: '任务平台'})
 const annotators = computed(() => filterAnnotators(users.value, peopleTab.value, peopleSearch.value))
 const qualifiedAssignmentUsers = computed(() => filterQualifiedAnnotators(users.value, assignmentSearch.value))
 const peopleTabTitle = computed(() => peopleTab.value === 'QUALIFIED' ? '培训完成人员' : '待培训人员')
@@ -424,6 +433,7 @@ onBeforeUnmount(stopUploadPolling)
         <button v-if="admin" :class="{active:view === 'datasets'}" @click="openView('datasets')">点云姿态标注</button>
         <button v-if="!admin" :class="{active:view === 'my'}" @click="openView('my')">我的任务</button>
         <button v-if="admin" :class="{active:view === 'reviews'}" @click="openView('reviews')">任务审核</button>
+        <button v-if="admin" :class="{active:view === 'vectorReview'}" @click="openView('vectorReview')">矢量图抽卡审核</button>
       </nav>
       <div class="profile">
         <b>{{ current.displayName }}</b>
@@ -435,8 +445,8 @@ onBeforeUnmount(stopUploadPolling)
     <section class="content">
       <header>
         <div>
-          <p class="eyebrow">POINT CLOUD ANNOTATION</p>
-          <h2>{{ view === 'home' ? '项目概览' : view === 'people' ? '人员信息' : view === 'datasets' ? '点云姿态标注' : view === 'my' ? '我的任务' : '任务审核' }}</h2>
+          <p class="eyebrow">{{ viewMeta.eyebrow }}</p>
+          <h2>{{ viewMeta.title }}</h2>
         </div>
         <span v-if="notice" class="notice">{{ notice }}</span>
       </header>
@@ -453,6 +463,8 @@ onBeforeUnmount(stopUploadPolling)
         <article v-else><p>正在加载项目统计…</p></article>
       </section>
       <section v-else-if="view === 'home'" class="home"><article><b>欢迎使用点云姿态标注平台</b><p>请前往“我的任务”查看分配给你的数据组。</p></article></section>
+
+      <CardReviewView v-if="admin && view === 'vectorReview'" @notice="say" />
 
       <section v-if="view === 'people'" class="panel">
         <div class="toolbar people-toolbar">
